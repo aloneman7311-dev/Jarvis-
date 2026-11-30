@@ -3,6 +3,7 @@ package com.jarvis.app
 import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.*
 import android.speech.*
 import android.speech.tts.TextToSpeech
@@ -16,18 +17,43 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     private var rec: SpeechRecognizer? = null
     private lateinit var tts: TextToSpeech
     private lateinit var cmds: CommandHandler
+    private lateinit var am: AudioManager
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val history = mutableListOf<Pair<String, String>>()
     private var awaiting = false
     private var speaking = false
     private var alive = true
+    private var mutedMusic = false
     private val wake = listOf("jarvis", "jarvish", "jervis", "jarwis", "जार्विस", "जारविस", "जर्विस")
+
+    private fun mute() {
+        try {
+            am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
+            am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+            if (!mutedMusic && !am.isMusicActive) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                mutedMusic = true
+            }
+        } catch (e: Exception) {}
+    }
+
+    private fun unmute() {
+        try {
+            am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
+            am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+            if (mutedMusic) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                mutedMusic = false
+            }
+        } catch (e: Exception) {}
+    }
 
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        am = getSystemService(AudioManager::class.java)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("jarvis", "Jarvis", NotificationManager.IMPORTANCE_LOW))
         val n = NotificationCompat.Builder(this, "jarvis").setContentTitle("Jarvis sun raha hai")
@@ -49,6 +75,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
 
     private fun speak(t: String) {
         speaking = true
+        unmute()
         main.post { rec?.cancel() }
         tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "u")
     }
@@ -79,6 +106,7 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            mute()
             rec?.startListening(i)
         }, delay)
     }
@@ -109,6 +137,6 @@ class JarvisService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        alive = false; scope.cancel(); rec?.destroy(); tts.shutdown(); super.onDestroy()
+        alive = false; unmute(); scope.cancel(); rec?.destroy(); tts.shutdown(); super.onDestroy()
     }
 }
